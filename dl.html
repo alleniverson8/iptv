@@ -23,7 +23,9 @@ async function remuxFfmpeg(parts){const cdns=['https://cdn.jsdelivr.net/npm','ht
  for(const c of cdns){try{
   if(!window.FFmpegWASM)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=c+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
   const ff=new FFmpegWASM.FFmpeg(); ff.on('progress',({progress})=>set('转 MP4 中… '+Math.round(progress*100)+'%',97));
-  await ff.load({coreURL:c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',wasmURL:c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'});
+  const blobURL=async(u,type)=>URL.createObjectURL(new Blob([await (await fetch(u)).arrayBuffer()],{type}));
+  const loadP=ff.load({coreURL:await blobURL(c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js','text/javascript'),wasmURL:await blobURL(c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm','application/wasm'),classWorkerURL:await blobURL(c+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js','text/javascript')});
+  await Promise.race([loadP,new Promise((_,rej)=>setTimeout(()=>rej(new Error('ffmpeg load timeout')),90000))]);
   const total=parts.reduce((a,p)=>a+p.byteLength,0), merged=new Uint8Array(total); let off=0;
   for(const p of parts){merged.set(new Uint8Array(p),off);off+=p.byteLength}
   await ff.writeFile('in.ts',merged);
