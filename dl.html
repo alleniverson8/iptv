@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>视频下载</title><style>body{font-family:-apple-system,sans-serif;margin:40px 20px;text-align:center}progress{width:100%;height:24px}#msg{margin:16px 0;color:#333}</style>
 </head>
-<body><h2>视频下载</h2><div id="msg">准备中…</div><progress id="bar" value="0" max="100"></progress>
+<body><h2>视频下载</h2><div id="msg">准备中…</div><progress id="bar" value="0" max="100"></progress><br><button id="save" style="display:none;font-size:18px;padding:12px 28px;margin-top:16px">保存到相册</button>
 <script>
 const q=new URLSearchParams(location.search), m3u8=q.get('url'), title=(q.get('title')||'video').replace(/[^\w\-]+/g,'_');
 const msg=document.getElementById('msg'), bar=document.getElementById('bar');
@@ -46,9 +46,10 @@ async function main(){
    if(!init||!chunks.length)throw new Error('transmux empty');
    blob=new Blob([init,...chunks],{type:'video/mp4'});
  }catch(e){set('转 MP4 失败（'+e.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}
- const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=title+'.'+ext; document.body.appendChild(a); a.click();
- set('完成，已生成 '+title+'.'+ext+'，如未自动下载请点页面任意处重试',100);
- document.body.onclick=()=>a.click();
+ const file=new File([blob],title+'.'+ext,{type:blob.type});
+ const btn=document.getElementById('save'); btn.style.display='inline-block';
+ btn.onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});set('在分享面板里点「存储视频」即可存入相册',100)}else throw new Error('no share')}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;document.body.appendChild(a);a.click();set('已下载到「文件」，长按文件分享可存入相册',100)}};
+ set('完成，点下面按钮保存到相册',100);
 }
 main().catch(e=>set('失败：'+e.message+'。链接可能已过期，回原页面重新运行快捷指令'));
 </script></body></html>
