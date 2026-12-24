@@ -18,6 +18,20 @@ each(0,buf.byteLength,(o,e,ty)=>{if(ty!=='moov')return;let mts=0;each(o+8,e,(oo,
 each(o+8,e,(o2,e2,t2)=>{if(t2==='mvhd')write(o2,16,24,v.getUint32(o2+20));else if(t2==='trak')each(o2+8,e2,(o3,e3,t3)=>{if(t3==='tkhd')write(o3,20,28,mts);else if(t3==='mdia')each(o3+8,e3,(o4,e4,t4)=>{if(t4==='mdhd')write(o4,16,24,v.getUint32(o4+20))})})})});
 return buf}
 async function loadMux(){for(const u of ['https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js','https://unpkg.com/mux.js@6.3.0/dist/mux.min.js','https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js']){try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s)});if(window.muxjs)return}catch(e){}}throw new Error('转封装组件加载失败')}
+
+async function remuxFfmpeg(parts){const cdns=['https://cdn.jsdelivr.net/npm','https://unpkg.com'];
+ for(const c of cdns){try{
+  if(!window.FFmpegWASM)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=c+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  const ff=new FFmpegWASM.FFmpeg(); ff.on('progress',({progress})=>set('转 MP4 中… '+Math.round(progress*100)+'%',97));
+  await ff.load({coreURL:c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',wasmURL:c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'});
+  const total=parts.reduce((a,p)=>a+p.byteLength,0), merged=new Uint8Array(total); let off=0;
+  for(const p of parts){merged.set(new Uint8Array(p),off);off+=p.byteLength}
+  await ff.writeFile('in.ts',merged);
+  const rc=await ff.exec(['-i','in.ts','-c','copy','-movflags','+faststart','-video_track_timescale','90000','out.mp4']);
+  if(rc!==0)throw new Error('ffmpeg rc '+rc);
+  const data=await ff.readFile('out.mp4'); return new Blob([data.buffer],{type:'video/mp4'});
+ }catch(e){if(c===cdns[cdns.length-1])throw e}}
+}
 async function main(){
  if(!m3u8){set('缺少视频地址');return}
  set('读取播放列表…',2);
@@ -39,13 +53,14 @@ async function main(){
  await Promise.all(Array.from({length:6},worker));
  set('合并转 MP4…',97);
  let blob, ext='mp4';
- try{
+ try{blob=await remuxFfmpeg(parts)}
+ catch(e1){try{
    await loadMux(); const tm=new muxjs.mp4.Transmuxer(); const chunks=[]; let init=null;
    tm.on('data',s=>{if(s.initSegment&&s.initSegment.byteLength&&!init)init=s.initSegment; if(s.data&&s.data.byteLength)chunks.push(s.data)});
-   for(const p of parts)tm.push(new Uint8Array(p)); tm.flush(); if(init&&totalDur>0)init=patchDurations(init,totalDur); 
+   for(const p of parts)tm.push(new Uint8Array(p)); tm.flush(); if(init&&totalDur>0)init=patchDurations(init,totalDur);
    if(!init||!chunks.length)throw new Error('transmux empty');
    blob=new Blob([init,...chunks],{type:'video/mp4'});
- }catch(e){set('转 MP4 失败（'+e.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}
+ }catch(e){set('转 MP4 失败（'+e1.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}}
  const file=new File([blob],title+'.'+ext,{type:blob.type});
  const btn=document.getElementById('save'); btn.style.display='inline-block';
  btn.onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});set('在分享面板里点「存储视频」即可存入相册',100)}else throw new Error('no share')}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;document.body.appendChild(a);a.click();set('已下载到「文件」，长按文件分享可存入相册',100)}};
