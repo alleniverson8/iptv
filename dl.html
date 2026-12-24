@@ -8,14 +8,24 @@ const msg=document.getElementById('msg'), bar=document.getElementById('bar');
 const set=(t,p)=>{msg.textContent=t; if(p!=null)bar.value=p};
 async function fetchBuf(u){const r=await fetch(u); if(!r.ok)throw new Error('请求失败 '+r.status); return await r.arrayBuffer()}
 function hexIv(s){s=s.replace(/^0x/i,'').padStart(32,'0'); const a=new Uint8Array(16); for(let i=0;i<16;i++)a[i]=parseInt(s.substr(i*2,2),16); return a}
+
+function patchDurations(init,dur){const buf=init.buffer.slice(init.byteOffset,init.byteOffset+init.byteLength);const v=new DataView(buf),u=new Uint8Array(buf);
+const type=o=>String.fromCharCode(u[o+4],u[o+5],u[o+6],u[o+7]);
+const size=(o,e)=>{let s=v.getUint32(o);if(s===1)s=v.getUint32(o+8)*2**32+v.getUint32(o+12);else if(s===0)s=e-o;return s};
+const each=(a,e,cb)=>{let o=a;while(o+8<=e){const s=size(o,e);if(s<8||o+s>e)break;cb(o,o+s,type(o));o+=s}};
+const write=(o,v0,v1,ts)=>{if(!ts)return;const pl=o+8,ver=u[pl],ticks=Math.round(dur*ts);if(ver===0){if(ticks<=0xffffffff)v.setUint32(pl+v0,ticks)}else if(ver===1){v.setUint32(pl+v1,Math.floor(ticks/2**32));v.setUint32(pl+v1+4,ticks%2**32)}};
+each(0,buf.byteLength,(o,e,ty)=>{if(ty!=='moov')return;let mts=0;each(o+8,e,(oo,ee,tt)=>{if(tt==='mvhd')mts=v.getUint32(oo+20)});
+each(o+8,e,(o2,e2,t2)=>{if(t2==='mvhd')write(o2,16,24,v.getUint32(o2+20));else if(t2==='trak')each(o2+8,e2,(o3,e3,t3)=>{if(t3==='tkhd')write(o3,20,28,mts);else if(t3==='mdia')each(o3+8,e3,(o4,e4,t4)=>{if(t4==='mdhd')write(o4,16,24,v.getUint32(o4+20))})})})});
+return buf}
 async function loadMux(){for(const u of ['https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js','https://unpkg.com/mux.js@6.3.0/dist/mux.min.js','https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js']){try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s)});if(window.muxjs)return}catch(e){}}throw new Error('转封装组件加载失败')}
 async function main(){
  if(!m3u8){set('缺少视频地址');return}
  set('读取播放列表…',2);
  const text=await (await fetch(m3u8)).text();
- const lines=text.split(/\r?\n/); let keyUri=null, iv=null, seq=0; const segs=[];
+ const lines=text.split(/\r?\n/); let keyUri=null, iv=null, seq=0, totalDur=0; const segs=[];
  for(const line of lines){
-   if(line.startsWith('#EXT-X-MEDIA-SEQUENCE:'))seq=parseInt(line.split(':')[1])||0;
+   if(line.startsWith('#EXTINF:'))totalDur+=parseFloat(line.slice(8))||0;
+   else if(line.startsWith('#EXT-X-MEDIA-SEQUENCE:'))seq=parseInt(line.split(':')[1])||0;
    else if(line.startsWith('#EXT-X-KEY:')){const m=line.match(/URI="([^"]+)"/); if(m)keyUri=new URL(m[1],m3u8).href; const v=line.match(/IV=([^,]+)/); if(v)iv=hexIv(v[1].trim())}
    else if(line && !line.startsWith('#'))segs.push(new URL(line.trim(),m3u8).href);
  }
@@ -32,7 +42,7 @@ async function main(){
  try{
    await loadMux(); const tm=new muxjs.mp4.Transmuxer(); const chunks=[]; let init=null;
    tm.on('data',s=>{if(s.initSegment&&s.initSegment.byteLength&&!init)init=s.initSegment; if(s.data&&s.data.byteLength)chunks.push(s.data)});
-   for(const p of parts){tm.push(new Uint8Array(p)); tm.flush()} 
+   for(const p of parts)tm.push(new Uint8Array(p)); tm.flush(); if(init&&totalDur>0)init=patchDurations(init,totalDur); 
    if(!init||!chunks.length)throw new Error('transmux empty');
    blob=new Blob([init,...chunks],{type:'video/mp4'});
  }catch(e){set('转 MP4 失败（'+e.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}
