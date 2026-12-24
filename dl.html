@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>视频下载</title><style>body{font-family:-apple-system,sans-serif;margin:40px 20px;text-align:center}progress{width:100%;height:24px}#msg{margin:16px 0;color:#333}</style>
-<script src="https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js"></script></head>
+</head>
 <body><h2>视频下载</h2><div id="msg">准备中…</div><progress id="bar" value="0" max="100"></progress>
 <script>
 const q=new URLSearchParams(location.search), m3u8=q.get('url'), title=(q.get('title')||'video').replace(/[^\w\-]+/g,'_');
@@ -8,6 +8,7 @@ const msg=document.getElementById('msg'), bar=document.getElementById('bar');
 const set=(t,p)=>{msg.textContent=t; if(p!=null)bar.value=p};
 async function fetchBuf(u){const r=await fetch(u); if(!r.ok)throw new Error('请求失败 '+r.status); return await r.arrayBuffer()}
 function hexIv(s){s=s.replace(/^0x/i,'').padStart(32,'0'); const a=new Uint8Array(16); for(let i=0;i<16;i++)a[i]=parseInt(s.substr(i*2,2),16); return a}
+async function loadMux(){for(const u of ['https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js','https://unpkg.com/mux.js@6.3.0/dist/mux.min.js','https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js']){try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s)});if(window.muxjs)return}catch(e){}}throw new Error('转封装组件加载失败')}
 async function main(){
  if(!m3u8){set('缺少视频地址');return}
  set('读取播放列表…',2);
@@ -29,12 +30,12 @@ async function main(){
  set('合并转 MP4…',97);
  let blob, ext='mp4';
  try{
-   const tm=new muxjs.mp4.Transmuxer(); const chunks=[]; let init=null;
+   await loadMux(); const tm=new muxjs.mp4.Transmuxer(); const chunks=[]; let init=null;
    tm.on('data',s=>{if(s.initSegment&&s.initSegment.byteLength&&!init)init=s.initSegment; if(s.data&&s.data.byteLength)chunks.push(s.data)});
-   for(const p of parts)tm.push(new Uint8Array(p)); tm.flush();
+   for(const p of parts){tm.push(new Uint8Array(p)); tm.flush()} 
    if(!init||!chunks.length)throw new Error('transmux empty');
    blob=new Blob([init,...chunks],{type:'video/mp4'});
- }catch(e){blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}
+ }catch(e){set('转 MP4 失败（'+e.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}
  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=title+'.'+ext; document.body.appendChild(a); a.click();
  set('完成，已生成 '+title+'.'+ext+'，如未自动下载请点页面任意处重试',100);
  document.body.onclick=()=>a.click();
