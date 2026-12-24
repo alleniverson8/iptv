@@ -21,17 +21,14 @@ async function loadMux(){for(const u of ['https://cdn.jsdelivr.net/npm/mux.js@6.
 
 async function remuxFfmpeg(parts){const cdns=['https://cdn.jsdelivr.net/npm','https://unpkg.com'];
  for(const c of cdns){try{
-  if(!window.FFmpegWASM)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=c+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
-  const ff=new FFmpegWASM.FFmpeg(); ff.on('progress',({progress})=>set('转 MP4 中… '+Math.round(progress*100)+'%',97));
-  const blobURL=async(u,type)=>URL.createObjectURL(new Blob([await (await fetch(u)).arrayBuffer()],{type}));
-  const loadP=ff.load({coreURL:await blobURL(c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js','text/javascript'),wasmURL:await blobURL(c+'/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm','application/wasm'),classWorkerURL:await blobURL(c+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js','text/javascript')});
-  await Promise.race([loadP,new Promise((_,rej)=>setTimeout(()=>rej(new Error('ffmpeg load timeout')),90000))]);
+  if(!window.FFmpeg)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=c+'/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  const ff=FFmpeg.createFFmpeg({corePath:c+'/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js',log:false,progress:({ratio})=>set('转 MP4 中… '+Math.round(ratio*100)+'%',97)});
+  await Promise.race([ff.load(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('ffmpeg load timeout')),120000))]);
   const total=parts.reduce((a,p)=>a+p.byteLength,0), merged=new Uint8Array(total); let off=0;
   for(const p of parts){merged.set(new Uint8Array(p),off);off+=p.byteLength}
-  await ff.writeFile('in.ts',merged);
-  const rc=await ff.exec(['-i','in.ts','-c','copy','-movflags','+faststart','-video_track_timescale','90000','out.mp4']);
-  if(rc!==0)throw new Error('ffmpeg rc '+rc);
-  const data=await ff.readFile('out.mp4'); return new Blob([data.buffer],{type:'video/mp4'});
+  ff.FS('writeFile','in.ts',merged);
+  await ff.run('-i','in.ts','-c','copy','-movflags','+faststart','-video_track_timescale','90000','out.mp4');
+  const data=ff.FS('readFile','out.mp4'); return new Blob([data.buffer],{type:'video/mp4'});
  }catch(e){if(c===cdns[cdns.length-1])throw e}}
 }
 async function main(){
