@@ -19,17 +19,22 @@ each(o+8,e,(o2,e2,t2)=>{if(t2==='mvhd')write(o2,16,24,v.getUint32(o2+20));else i
 return buf}
 async function loadMux(){for(const u of ['https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js','https://unpkg.com/mux.js@6.3.0/dist/mux.min.js','https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js']){try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s)});if(window.muxjs)return}catch(e){}}throw new Error('转封装组件加载失败')}
 
-async function remuxFfmpeg(parts){const cdns=['https://cdn.jsdelivr.net/npm','https://unpkg.com'];
- for(const c of cdns){try{
-  if(!window.FFmpeg)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=c+'/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
-  const ff=FFmpeg.createFFmpeg({corePath:c+'/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js',log:false,progress:({ratio})=>set('转 MP4 中… '+Math.round(ratio*100)+'%',97)});
-  await Promise.race([ff.load(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('ffmpeg load timeout')),120000))]);
-  const total=parts.reduce((a,p)=>a+p.byteLength,0), merged=new Uint8Array(total); let off=0;
-  for(const p of parts){merged.set(new Uint8Array(p),off);off+=p.byteLength}
-  ff.FS('writeFile','in.ts',merged);
-  await ff.run('-i','in.ts','-c','copy','-movflags','+faststart','-video_track_timescale','90000','out.mp4');
-  const data=ff.FS('readFile','out.mp4'); return new Blob([data.buffer],{type:'video/mp4'});
- }catch(e){if(c===cdns[cdns.length-1])throw e}}
+async function remuxFfmpeg(parts){
+ const merged=new Blob(parts,{type:'video/mp2t'});
+ let lastErr;
+ for(const u of ['https://cdn.jsdelivr.net/npm/mediabunny@1/+esm','https://esm.sh/mediabunny@1']){
+  try{
+   const M=await import(u);
+   const input=new M.Input({source:new M.BlobSource(merged),formats:M.ALL_FORMATS});
+   const output=new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target:new M.BufferTarget()});
+   const conv=await M.Conversion.init({input,output});
+   if(!conv.isValid)throw new Error('conversion invalid');
+   conv.onProgress=p=>set('转 MP4 中… '+Math.round(p*100)+'%',97);
+   await conv.execute();
+   return new Blob([output.target.buffer],{type:'video/mp4'});
+  }catch(e){lastErr=e}
+ }
+ throw lastErr;
 }
 async function main(){
  if(!m3u8){set('缺少视频地址');return}
