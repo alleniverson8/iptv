@@ -65,7 +65,7 @@ async function main(){
    if(!init||!chunks.length)throw new Error('transmux empty');
    blob=new Blob([init,...chunks],{type:'video/mp4'});
  }catch(e){set('转 MP4 失败（'+e1.message+'），改为保存 TS',99); blob=new Blob(parts,{type:'video/mp2t'}); ext='ts'}}
- const file=new File([blob],title+'.'+ext,{type:blob.type});
+ const safe='video-'+Date.now()+'.'+ext; const file=new File([blob],safe,{type:ext==='mp4'?'video/mp4':blob.type});
  const btn=document.getElementById('save'); btn.style.display='inline-block';
  btn.onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});set('在分享面板里点「存储视频」即可存入相册',100)}else throw new Error('no share')}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;document.body.appendChild(a);a.click();set('已下载到「文件」，长按文件分享可存入相册',100)}};
  set('完成，点下面按钮保存到相册',100);
